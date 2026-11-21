@@ -31,8 +31,10 @@ const corsOptions = {
     } : {}),
 }
 app.use('*', cors(corsOptions))
-app.use('*', logger())
+// 封禁检查必须排在 logger 之前：被封的请求直接返回 403，不再写访问日志（stdout / pm2 logs）。
+// 审计信息由 abuse-detector 自己节流写 abuse log，不受这里影响。
 app.use('*', abuseDetectorMiddleware)
+app.use('*', logger())
 
 adminRoutes(app)
 

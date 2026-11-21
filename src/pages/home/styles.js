@@ -341,6 +341,11 @@ code {
   background: var(--paper-soft);
 }
 
+/* 探活地址紧跟在接口地址下面，间距小一档 */
+.hero-endpoint-sub {
+  margin-top: var(--s3);
+}
+
 .endpoint-label {
   color: var(--muted-soft);
   font-size: var(--fs-small);

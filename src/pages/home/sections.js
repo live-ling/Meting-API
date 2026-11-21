@@ -84,6 +84,11 @@ export function heroSection({ base }) {
                     <code class="endpoint-value" id="base-url">${escapeHtml(base || '/')}</code>
                     <button class="button button-ghost button-sm" id="copy-base" type="button">复制</button>
                 </div>
+                <div class="hero-endpoint hero-endpoint-sub">
+                    <span class="endpoint-label">探活地址</span>
+                    <code class="endpoint-value" id="health-url">${escapeHtml((base || '').replace(/\/+$/, '') + '/health')}</code>
+                    <span class="badge badge-ok">200 ok</span>
+                </div>
                 <div class="status-line" id="copy-base-status" role="status" aria-live="polite"></div>
                 <div class="hero-visual">
                     <div class="response-card">

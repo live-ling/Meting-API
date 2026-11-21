@@ -95,6 +95,8 @@ export function buildPrompt({ base, capabilities }) {
 # 1. 接口事实（照抄，不用猜）
 - 基础地址：${base}
 - 唯一入口：GET ${base}/api?server={server}&type={type}&id={id}（可选 &quality=，见「3) 音频」）
+- 探活端点：GET ${base}/health → 200 纯文本 ok。做监控、健康检查、容器 liveness 请用它；
+  不要探 /（那是首页 HTML，几十 KB），也不要探 /api（会消耗限流配额，还会被当成真实调用记进日志）。
 - 三个参数都可以省略；省略时服务端默认 server=tencent、type=playlist、id=7326220405
 - 参数值必须用 encodeURIComponent 编码，不要手拼未编码的 id
 - server 可选值与当前支持：
