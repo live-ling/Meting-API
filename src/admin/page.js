@@ -501,6 +501,23 @@ const getAdminHtml = (options = {}) => {
             border-radius: 0 var(--radius) var(--radius) 0;
         }
         .referer-row { cursor: pointer; }
+        /* 长域名（如 firefly-xxxx.screenshot.edgeone.site）不撑破表格：
+           首列固定占比 + 溢出省略号 + title 悬停看全文，DOM 里保留完整域名不截断 */
+        .table-referers thead th:first-child { width: 34%; }
+        .referer-host {
+            display: block;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .referer-host-sub {
+            display: block;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
         .table-referers > tbody > tr.referer-row:hover > td {
             background: var(--primary-bg);
             border-color: var(--primary-border);
@@ -540,6 +557,15 @@ const getAdminHtml = (options = {}) => {
             background: var(--primary-bg);
             color: var(--text-secondary);
             font-size: 11px;
+            max-width: 100%;
+            overflow: hidden;
+        }
+        /* 徽标里的长域名同样省略，悬停用 title 看全文 */
+        .referer-chip-txt {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
         .referer-chip b { color: var(--text); font-weight: 600; }
         .referer-ip-table { min-width: 720px; background: var(--bg-card); border-radius: var(--radius-sm); }
@@ -725,6 +751,13 @@ const getAdminHtml = (options = {}) => {
             border-bottom: 1px solid var(--border);
         }
         .modal-header h3 { font-size: 16px; font-weight: 700; }
+        /* 弹窗标题里的长来源域名也不顶出边界 */
+        #refererModalTitle {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
         .modal-close {
             background: none;
             border: none;
@@ -4461,7 +4494,7 @@ const getAdminHtml = (options = {}) => {
             };
             const barRow = (name, count, share) => {
                 const pct = Math.max(2, Math.round((share || 0) * 100));
-                return '<div class="list-row"><span class="list-name">' + escapeHtml(name) + '</span>' +
+                return '<div class="list-row"><span class="list-name" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span>' +
                     '<span class="share"><i style="width:' + pct + '%"></i></span>' +
                     '<span class="list-val">' + count + '</span></div>';
             };
@@ -5003,7 +5036,9 @@ const getAdminHtml = (options = {}) => {
             if (!Array.isArray(list) || !list.length) return '';
             const chips = list.slice(0, 6).map(item => {
                 const label = labelFn ? labelFn(item.name) : item.name;
-                return '<span class="referer-chip">' + escapeHtml(label || '-') + ' <b>' + item.count + '</b> ' +
+                return '<span class="referer-chip" title="' + escapeHtml(label || '-') + '">' +
+                    '<span class="referer-chip-txt">' + escapeHtml(label || '-') + '</span>' +
+                    '<b>' + item.count + '</b> ' +
                     (item.share * 100).toFixed(0) + '%</span>';
             }).join('');
             return '<div class="referer-dist"><span class="referer-dist-label">' + escapeHtml(title) + '</span>' +
@@ -5054,8 +5089,8 @@ const getAdminHtml = (options = {}) => {
             const region = item.topRegion || (item.topCountry && item.topCountry !== '??' ? item.topCountry : '');
             const topHost = item.hostHeaders?.[0]?.name || '';
             return '<tr class="referer-row" data-host="' + escapeHtml(item.host) + '" title="点击查看该来源详情">' +
-                    '<td><b>' + escapeHtml(host) + '</b>' +
-                        (topHost ? '<div class="api-log-codes" title="Host ' + escapeHtml(topHost) + '">Host ' + escapeHtml(topHost) + '</div>' : '') +
+                    '<td><b class="referer-host" title="' + escapeHtml(item.host) + '">' + escapeHtml(host) + '</b>' +
+                        (topHost ? '<div class="api-log-codes referer-host-sub" title="Host ' + escapeHtml(topHost) + '">Host ' + escapeHtml(topHost) + '</div>' : '') +
                     '</td>' +
                     '<td>' + item.count + '</td>' +
                     '<td>' + share + '</td>' +
