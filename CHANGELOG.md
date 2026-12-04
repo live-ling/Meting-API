@@ -8,6 +8,17 @@
 > 与 Bing 三个月数据（802 印象 / 94 点击 / 4 条 AI 引用查询）。
 > 分析见仓库外的 `reports/迭代路线-2026-12-04.md`、`reports/Bing与日志交叉验证-2026-12-04.md`。
 
+### 新增：`/llms.txt`（给 AI 的机器可读契约）
+
+- 运行时生成，不手写：入口地址、server × type 矩阵、音质档位、示例、调用约束全部来自
+  `readCapabilities()` / `quality-values.js` / `example.js`，加一个 provider 或一档音质会自动跟上。
+- 正文复用首页「让 AI 直接写好接入代码」的 `buildPrompt()`——人点按钮复制、AI 直接抓 URL，同一份事实。
+- `robots.txt` 增加一行指向 `/llms.txt`。
+- 测试 `test/llms.test.js`（7 条）：类型与缓存头、契约版本、与 providers 对齐、不泄露后台路径、
+  契约要点（302 不是错误 / keyword 别名 / limit 规则）都在。
+- 背景：Bing AI Search 对 `音乐接口` 的引用占比 100%、`meting api` 34.5%，
+  而 `/llms.txt` 的请求数是 0 —— AI 只能去爬页面里的裸 URL，给一条显式入口比让它执行播放器便宜。
+
 ### 变更：/api 的 HTTP 缓存与协商
 
 - 列表/歌词类（`playlist` / `lrc` / `song` / `album` / `artist` / `search`）加

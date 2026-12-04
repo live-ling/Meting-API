@@ -10,6 +10,7 @@ import abuseDetectorMiddleware from './src/middleware/abuse-detector.js'
 import apiLogger from './src/service/api-logger.js'
 import apiCache from './src/service/api-cache.js'
 import { robotsHandler, sitemapHandler } from './src/routes/meta.js'
+import { llmsHandler } from './src/routes/llms.js'
 import { Hono } from 'hono'
 import { logger } from 'hono/logger'
 import { cors } from 'hono/cors'
@@ -58,6 +59,8 @@ app.get('/api/', api)
 app.get('/api/stats', (c) => c.json({ success: true, data: { ...apiLogger.getStats(), cache: apiCache.stats() } }))
 app.get('/robots.txt', robotsHandler)
 app.get('/sitemap.xml', sitemapHandler)
+// 给 AI 的机器可读契约：内容来自运行时（能力矩阵 + 音质表 + 首页提示词），不手写
+app.get('/llms.txt', llmsHandler)
 app.get('/test', handler)
 // 原始 Meting-API 的演示页叫 /demo，保留一个跳转，避免旧链接直接 404
 app.get('/demo', (c) => c.redirect('/test', 301))

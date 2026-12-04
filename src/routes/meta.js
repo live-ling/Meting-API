@@ -35,6 +35,7 @@ export const robotsHandler = (c) => {
     const body = [
         '# Meting-API',
         '# /api 是给播放器/站点调用的数据接口，抓取无意义且会消耗上游配额',
+        '# 给 AI 的机器可读契约在 /llms.txt',
         'User-agent: *',
         'Disallow: /api',
         'Allow: /$',
