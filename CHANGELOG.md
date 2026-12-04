@@ -2,6 +2,78 @@
 
 本项目的所有重要变更都记录在这里。
 
+## [Unreleased] - 2026-12-04
+
+> 依据：`access (3).log`（2026-11-24 22:05 ~ 12-04 18:48，36,193 条 / 3,155 个真实 IP）
+> 与 Bing 三个月数据（802 印象 / 94 点击 / 4 条 AI 引用查询）。
+> 分析见仓库外的 `reports/迭代路线-2026-12-04.md`、`reports/Bing与日志交叉验证-2026-12-04.md`。
+
+### 变更：/api 的 HTTP 缓存与协商
+
+- 列表/歌词类（`playlist` / `lrc` / `song` / `album` / `artist` / `search`）加
+  `Cache-Control: public, max-age=60, stale-while-revalidate=600` 与弱 ETag；`If-None-Match` 命中返回 **304**。
+- `url` / `pic` 是 302 跳转、目标会过期，一律 `Cache-Control: no-store`；错误响应同样 `no-store`。
+- 依据：16,228 次带 id 的调用只对应 **2,150 个唯一键**（平均重复 7.55 次），
+  playlist 3,809 次只对应 **95 个 id**。之前 `/api` 除了 `X-Robots-Tag: noindex` 没有任何缓存头。
+- 响应体不随请求 Host 变化（绝对地址取自 `PUBLIC_BASE`），所以 `public` 是安全的。
+
+### 变更：CORS 预检缓存 24 小时
+
+- Hono 的 cors 在没有 `maxAge` 时不发 `Access-Control-Max-Age`，浏览器按默认（约 5 秒）反复预检。
+  日志里 **1,166 次 OPTIONS（3.2%）**，其中 **584 次来自 Cloudflare AI Search**（每渲染一个页面就重预检）。
+- 配置抽到 `src/middleware/cors.js`（唯一事实来源，测试与运行时读同一份）；
+  `Access-Control-Expose-Headers` 增加 `X-API-Version` / `X-Limit-Applied`。
+- `deploy/nginx.example.conf` 增加 OPTIONS 直答段（带 `Access-Control-Max-Age`），替换掉裸 `return 204`。
+
+### 变更：`limit` 参数真正生效（以前静默忽略）
+
+- `search`：1~50，默认 30，透传给上游 cloudsearch；**limit 进缓存键**（上游请求真的不同）。
+- `playlist` / `song` / `album` / `artist`：1~200，缓存存全量、返回时截断；**不进缓存键**。
+- `url` / `pic` / `lrc`：单对象，忽略并回 `X-Limit-Ignored: n/a`。
+- 生效时回执 `X-Limit-Applied`；越界返回 400（"可选 1~50"）。
+- 线上 184 次调用在用这个参数（85 次来自同一个 Android WebView），此前全部无效。
+- 首页提示词（`src/pages/home/prompt.js`）同步改写，避免"文档说没有、接口其实有"的漂移。
+
+### 变更：server 别名与更清楚的 400
+
+- `qq` / `qqmusic` / `qq-music` → `tencent`；`nete` / `163` / `neteasecloud` → `netease`；名字统一 trim + 小写。
+- 未知 server 的 400 直接列出支持列表；`server=tencent&type=search` 这类平台不支持的组合会提示改用 netease。
+- 依据：日志里 `server=qq` 28 次、`qishui` 12 次、`sogou` 12 次、`migu` 3 次全 400，客户端只能靠猜。
+
+### 变更：搜索关键词归一化
+
+- 新增 `src/service/keyword.js`：NFKC + 去零宽字符 + 折叠空白 + trim。
+  同一个词的不同写法命中同一份缓存（1,476 次 search 只对应 326 个关键词）。
+
+### 变更：客户端分类与 AI 维度统计
+
+- 新增 `src/service/client-kind.js`：`ai` / `monitor` / `hardware` / `script` / `crawler` / `browser`。
+- `addLog` 落 `client` 字段（老日志读取时按 UA 补算）；`/api/stats` 增加
+  `byClient` / `aiCrawler` / `aiCrawlerShare`；后台仪表盘新增「AI 索引器」卡片。
+- 依据：业务调用里 23% 来自 Meta 网页索引（2,398 次）与 Cloudflare AI Search（1,398 次），此前没法按类看量。
+
+### 修复：明细缓冲的内存上限（回应「部署后内存 170MB」）
+
+- 实测（`node --expose-gc`，3,000 个不同 IP、UA 150 字符）：**70,000 条 ≈ 887 字节/条，heap +59.2MB**，
+  RSS 237~326MB；保存时整体 `JSON.stringify` 再涨 20~60MB → 170MB 属上限设太大，不是泄漏。
+- 新增字节预算 `API_LOG_MAX_BYTES`（默认 32MB，超预算砍到 75% 后重算）；
+  估算系数 3.4（实测校准，宁大勿小）；UA 裁剪 256→160、referer 512→200。
+- 效果：70,000 条灌入后保留 **22,337 条 / 26.2MB**。`/api/stats` 增加 `retainedBytes` / `logBudgetBytes`。
+
+### 测试
+
+- 新增 `test/api-headers.test.js`（16 条）：CORS 预检、缓存头与 ETag 协商、别名与 400 文案、
+  limit 规则、关键词归一化、客户端分类、`aiCrawler` 统计。
+- 全套 **20 个文件 / 192 条**通过。
+- 真机验证（本地 3179 端口）：`OPTIONS` → 204 + `max-age: 86400`；`server=qq` → 200；
+  `limit=99` → 400；`If-None-Match` → 304；`url` → `no-store`；`limit=5` → 5 条且 `X-Limit-Applied: 5`。
+
+### 部署提示
+
+- 需要重启：`pm2 restart meting-api && pm2 save`。
+- 线上 nginx / OpenResty 的 vhost 需把裸 `if ($request_method = 'OPTIONS') { return 204; }`
+  换成 `deploy/nginx.example.conf` 里带 `Access-Control-Max-Age` 的那段，否则浏览器侧拿不到预检缓存。
+
 ## [Unreleased] - 2026-11-17
 
 ### 修复：总调用统计有计数上限

@@ -19,6 +19,10 @@ import apiLogger from './api-logger.js'
 import cache from './api-cache.js'
 import config from '../config.js'
 import { DEFAULT_QUALITY, QUALITY_ALIASES, QUALITY_VALUES } from './quality-values.js'
+import { normalizeServerName, unknownServerMessage, unsupportedTypeMessage } from './server-aliases.js'
+import { API_VERSION, cacheControlFor, etagFor, matchesEtag } from './http-cache.js'
+import { applyLimit, normalizeLimit, supportsLimit } from './limit-param.js'
+import { normalizeKeyword } from './keyword.js'
 import { recordUrlSuccess, getEffectiveAbuseConfig } from '../middleware/abuse-detector.js'
 
 const providers = new Providers()
@@ -43,6 +47,10 @@ const normalizeQuality = (raw) => {
     return quality
 }
 
+/**
+ * 搜索关键词归一化见 ./keyword.js（独立模块，便于测试与复用）。
+ */
+
 const DEFAULT_SERVER = 'tencent'
 const DEFAULT_TYPE = 'playlist'
 const DEFAULT_ID = '7326220405'
@@ -56,28 +64,44 @@ class ParamError extends Error {
 }
 
 const resolveParams = (query) => {
-    const server = query.server || DEFAULT_SERVER
-    const type = query.type || DEFAULT_TYPE
-    // keyword= 是 id= 的别名（线上 55 次调用来自其他音乐 API 的文档习惯）：
-    // 两者同时出现时 id 优先（显式优于隐式）。limit 不支持，search 固定 30 条。
-    const id = query.id || query.keyword || DEFAULT_ID
+    // server 名先过别名表：qq/qqmusic → tencent、nete/163 → netease（依据见 server-aliases.js）
+    const server = normalizeServerName(query.server || DEFAULT_SERVER)
+    const type = String(query.type || DEFAULT_TYPE).trim().toLowerCase()
+    // keyword= 是 id= 的别名（线上 100 次调用来自其他音乐 API 的文档习惯）：
+    // 两者同时出现时 id 优先（显式优于隐式）。limit 见 limit-param.js。
+    const rawId = query.id || query.keyword || ''
+    // search 的关键词做归一化：去首尾空白、折叠内部空白、剔除零宽字符、全角转半角。
+    // 归一后同意图的关键词会命中同一份缓存（线上 1,476 次 search 只对应 326 个关键词）。
+    const id = type === 'search' ? normalizeKeyword(rawId) : (rawId || DEFAULT_ID)
     const quality = normalizeQuality(query.quality)
     const param = { server, type, id }
     if (query.quality !== undefined) param.quality = quality
 
+    // limit：search 透传给上游（真上限），列表类在返回时截断；单对象类型忽略（带 X-Limit-Ignored）
+    let limit = null
+    try {
+        limit = normalizeLimit(query.limit, type)
+    } catch (e) {
+        throw new ParamError(e.message, param)
+    }
+    if (limit) param.limit = limit
+
     const provider = providers.get(server)
-    if (!provider || !provider.support_type.includes(type)) {
-        throw new ParamError('server 参数不合法', param)
+    if (!provider) {
+        throw new ParamError(unknownServerMessage(server, providers.get_provider_list()), param)
+    }
+    if (!provider.support_type.includes(type)) {
+        throw new ParamError(unsupportedTypeMessage({ server, type, types: provider.support_type }), param)
     }
 
     if (type === 'search') {
         // search 必须有关键词：缺省/空串时 id 会落默认值（一个歌单号），
         // 空关键词打到上游会返回一堆无关结果。id= 或 keyword= 均可。
-        if (!query.id && !query.keyword) {
-            throw new ParamError('search 需要关键词：请使用 id= 或 keyword= 传递', param)
-        }
-        if (!String(id).trim()) {
-            throw new ParamError('search 关键词不能为空', param)
+        if (!id) {
+            throw new ParamError(
+                `search 需要关键词：用 id= 或 keyword= 传，例如 /api?server=netease&type=search&id=${encodeURIComponent('晴天')}`,
+                param
+            )
         }
         if (id.length > MAX_ID_LENGTH) throw new ParamError('id 参数过长')
         if (SEARCH_FORBIDDEN.test(id)) throw new ParamError('id 参数包含非法字符')
@@ -92,7 +116,7 @@ const resolveParams = (query) => {
         }
     }
 
-    return { server, type, id, quality, provider, param }
+    return { server, type, id, quality, limit, provider, param }
 }
 
 /** 把 provider 返回的相对线索（歌曲 id）拼成可请求的绝对地址（统一用唯一入口地址） */
@@ -128,6 +152,8 @@ export default async (ctx) => {
     const userAgent = ctx.req.header('User-Agent') || ''
     // /api 是数据接口，不需要被搜索引擎收录
     ctx.header('X-Robots-Tag', 'noindex')
+    // 契约版本：客户端与 AI 生成代码可以据此判断行为是否变化（不要静默改语义）
+    ctx.header('X-API-Version', API_VERSION)
     const referer = (ctx.req.header('Referer') || '').slice(0, 512)
     const host = (ctx.req.header('Host') || '').slice(0, 128)
     const ip = apiLogger.getClientIP(ctx)
@@ -159,6 +185,8 @@ export default async (ctx) => {
             resolved = resolveParams(query)
         } catch (e) {
             ctx.status(e.status || 400)
+            // 错误响应一律不让中间层缓存
+            ctx.header('Cache-Control', 'no-store')
             logStatus = 'error'
             logStatusCode = e.status || 400
             logError = e.message || 'invalid request'
@@ -169,7 +197,12 @@ export default async (ctx) => {
         type = resolved.type
         id = resolved.id
         quality = resolved.quality
+        const limit = resolved.limit
         const { provider } = resolved
+
+        // limit 的回执：生效时说清条数，不适用时明确"已忽略"，都不做静默
+        if (limit) ctx.header('X-Limit-Applied', String(limit))
+        else if (ctx.req.query('limit') !== undefined && !supportsLimit(type)) ctx.header('X-Limit-Ignored', 'n/a')
 
         const storedCookie = store.getActiveCookie(server)
         // 与原始项目一致的兜底来源：METING_COOKIE_<SERVER>。
@@ -177,20 +210,39 @@ export default async (ctx) => {
         const envCookie = globalThis.process?.env?.[`METING_COOKIE_${server.toUpperCase()}`] || ''
         const cookie = storedCookie?.cookie || envCookie
 
-        // 只有 url 的 provider 结果会随音质变化；列表类结果缓存可共享
+        // 只有 url 的 provider 结果会随音质变化；列表类结果缓存可共享。
+        // search 的 limit 会改变上游请求，必须进缓存键；列表类的 limit 只影响返回切片，不进键。
         const cacheQuality = type === 'url' ? quality : DEFAULT_QUALITY
-        const cacheKey = cache.key({ server, type, id, cookie, quality: cacheQuality, overseas: config.OVERSEAS })
+        const upstreamLimit = type === 'search' ? limit : undefined
+        const cacheKey = cache.key({
+            server, type, id, cookie,
+            quality: cacheQuality, overseas: config.OVERSEAS, limit: upstreamLimit,
+        })
         let data = cache.get(cacheKey)
         const cacheHit = data !== undefined
         ctx.header('X-Cache', cacheHit ? 'HIT' : 'MISS')
 
         if (!cacheHit) {
-            data = await provider.handle(type, id, cookie, { quality })
+            data = await provider.handle(type, id, cookie, { quality, limit: upstreamLimit })
             // 只缓存成功结果；空结果也缓存，避免对不存在的 id 反复打上游
             if (data !== undefined && data !== null && data !== -1) {
                 cache.set(cacheKey, data, type)
             }
         }
+
+        // HTTP 缓存：列表/歌词允许边缘缓存（键空间极小：95 个歌单撑起 3,809 次请求），
+        // 直链/封面是 302，目标会过期，必须 no-store。
+        // 响应体不随请求 Host 变化（绝对地址取自 PUBLIC_BASE），所以 public 是安全的。
+        const cacheControl = cacheControlFor(type)
+        // ETag 的输入要包含「影响响应体形状」的全部参数，limit 也在内
+        const apiEtag = etagFor(limit ? `${cacheKey}|r${limit}` : cacheKey)
+        ctx.header('Cache-Control', cacheControl)
+        const revalidatable = cacheControl !== 'no-store'
+        if (revalidatable) ctx.header('ETag', apiEtag)
+        // 只有「本条请求注定返回 200」时才走 304；url/pic 走 302，不参与协商
+        const notModified = revalidatable
+            && (Array.isArray(data) || type === 'lrc')
+            && matchesEtag(ctx.req.header('If-None-Match'), apiEtag)
 
         if (type === 'url') {
             ctx.header('X-Audio-Quality', quality)
@@ -239,6 +291,10 @@ export default async (ctx) => {
 
         // 歌词：两个 provider 都返回 { lyric, tlyric } 对象（历史上还有包成数组的写法）
         if (type === 'lrc') {
+            if (notModified) {
+                log({ statusCode: 304 })
+                return ctx.body(null, 304)
+            }
             const lyricData = Array.isArray(data) ? (data[0] || {}) : (data || {})
             log({ statusCode: 200 })
             return ctx.text(lyricFormat(lyricData.lyric || '', lyricData.tlyric || ''))
@@ -253,12 +309,18 @@ export default async (ctx) => {
             return ctx.json({ status: 400, message: '不支持的请求类型', param: { server, type, id } })
         }
 
-        const info = apiLogger.extractSongInfo(data, type)
+        // 列表类：缓存里存全量，按 limit 截断后再拼绝对地址（不复制未超限的数组）
+        const rows = applyLimit(data, limit)
+        const info = apiLogger.extractSongInfo(rows, type)
         songName = info.name
         songArtist = info.artist
 
+        if (notModified) {
+            log({ statusCode: 304 })
+            return ctx.body(null, 304)
+        }
         log({ statusCode: 200 })
-        return ctx.json(absolutize(data, server, quality))
+        return ctx.json(absolutize(rows, server, quality))
     } catch (e) {
         // 只有 provider 主动抛出的 UpstreamError 才把原因告诉调用方，
         // 其余异常一律收敛成通用 500，避免把内部细节透出去。

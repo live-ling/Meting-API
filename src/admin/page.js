@@ -2309,6 +2309,7 @@ const getAdminHtml = (options = {}) => {
                         <div class="kpi"><div class="kpi-label" id="kpiCallsLabel">24h 请求</div><div class="kpi-value" id="kpiCalls">-</div><div class="kpi-sub" id="kpiCallsSub">累计 -</div></div>
                         <div class="kpi"><div class="kpi-label">成功率</div><div class="kpi-value" id="kpiRate">-</div><div class="kpi-sub" id="kpiRateSub">近 24 小时</div></div>
                         <div class="kpi"><div class="kpi-label">独立 IP</div><div class="kpi-value" id="kpiIPs">-</div><div class="kpi-sub" id="kpiIPsSub">近 24 小时</div></div>
+                        <div class="kpi"><div class="kpi-label">AI 索引器</div><div class="kpi-value" id="kpiAi">-</div><div class="kpi-sub" id="kpiAiSub">近 24 小时</div></div>
                         <div class="kpi"><div class="kpi-label">有效 Cookie</div><div class="kpi-value" id="kpiCookies">-</div><div class="kpi-sub" id="kpiCookiesSub">有效 / 总数</div></div>
                         <div class="kpi"><div class="kpi-label">封禁 IP</div><div class="kpi-value" id="kpiBans">-</div><div class="kpi-sub">当前生效</div></div>
                         <div class="kpi"><div class="kpi-label">来源站点</div><div class="kpi-value" id="kpiSources">-</div><div class="kpi-sub" id="kpiSourcesSub">近 24 小时</div></div>
@@ -4510,6 +4511,12 @@ const getAdminHtml = (options = {}) => {
             setText('kpiRateSub', rangeLabel);
             setText('kpiIPs', stats?.uniqueIPs ?? stats?.uniqueIPs24h ?? '-');
             setText('kpiIPsSub', rangeLabel);
+            // AI 索引/代理的调用量与占比（Meta webindexer、Cloudflare AI Search 等）
+            const aiReq = Number(stats?.aiCrawler) || 0;
+            setText('kpiAi', stats ? aiReq : '-');
+            setText('kpiAiSub', stats
+                ? rangeLabel + ' · 占 ' + (total ? Math.round(aiReq / total * 100) + '%' : '-')
+                : rangeLabel);
             setText('kpiSourcesSub', rangeLabel);
             setText('boardTrendTitle', rangeLabel + '请求趋势');
             setText('dashboardRangeHint', range >= 720 ? '按天统计' : range >= 168 ? '每 6 小时一个点' : '按小时统计');

@@ -15,17 +15,49 @@ import {
     isPublicIP,
     hasGeoProvider,
 } from './geo.js'
+import { classifyClient, CLIENT_KIND_LABELS } from './client-kind.js'
 
 const DATA_DIR = globalThis?.process?.env?.DATA_DIR || './data'
 const LOGS_FILE = 'api_logs.json'
 // 约 2250 请求/天（近 24h 实测 2248），70000 条 ≈ 31 天；配合紧凑序列化控制文件体积
 const MAX_LOGS = 70000
+// 条数上限不够用：单条含 UA/referer/歌名，实测约 887 字节（3,000 个不同 IP 时），
+// 70000 条 ≈ 59 MB heap、RSS 实测 170~240 MB（2026-12-04 内存报告）。
+// 再加一层字节预算，条数少时不生效，UA 特别长的异常流量也压得住。
+const MAX_LOG_BYTES = Number(globalThis?.process?.env?.API_LOG_MAX_BYTES || 0) || 32 * 1024 * 1024
+const MAX_UA_LENGTH = 160
+const MAX_REFERER_LENGTH = 200
 // 累计统计单文件（几十 KB），与明细分开存：明细可以滚动/清空，累计数不受影响
 const STATS_FILE = 'api_stats.json'
 const STATS_KEEP_DAYS = 120
 
 /** @type {Array<{id:string, timestamp:number, ip:string, server:string, type:string, requestId:string, status:string, statusCode:number, durationMs:number, songName:string, songArtist:string, error:string, userAgent:string}>} */
 let logs = []
+/** 当前缓冲的粗估体积，用于字节预算（条数上限之外的第二道闸） */
+let logsBytes = 0
+
+/**
+ * 单条日志占用的粗估字节数。
+ * 实测（2026-12-04，--expose-gc，3,000 个不同 IP、UA 约 150 字符）：
+ *   70000 条 → heap +59.2 MB ≈ 887 字节/条；字段字节合计只有约 390，
+ *   差值全是 V8 对象头 + UTF-16 字符串，所以按 3.4 倍估（带长 UA 时实测 1,327 字节/条）。
+ * 估算偏大是故意的：宁可早一点淘汰，也不要 RSS 冲上 170 MB。
+ */
+const HEAP_FACTOR = 3.4
+const logBytes = (log) => Math.round(HEAP_FACTOR * (200
+    + (log.userAgent?.length || 0)
+    + (log.referer?.length || 0)
+    + (log.error?.length || 0)
+    + (log.songName?.length || 0)
+    + (log.songArtist?.length || 0)))
+
+/** 超条数或超字节预算时，砍到 75% 再重算体积（避免每次 addLog 都全量求和） */
+const trimLogs = () => {
+    if (logs.length <= MAX_LOGS && logsBytes <= MAX_LOG_BYTES) return
+    const keep = Math.max(1, Math.floor(Math.min(MAX_LOGS, logs.length * 0.75)))
+    logs = logs.slice(-keep)
+    logsBytes = logs.reduce((sum, l) => sum + logBytes(l), 0)
+}
 
 let saveTimer = null
 const SAVE_INTERVAL = 2000 // 防抖保存间隔
@@ -100,6 +132,7 @@ const loadFromFile = () => {
         return
     }
     logs = data.slice(-MAX_LOGS)
+    logsBytes = logs.reduce((sum, l) => sum + logBytes(l), 0)
 }
 
 const saveToFile = () => {
@@ -317,18 +350,20 @@ const addLog = (entry) => {
         songName: entry.songName || '',
         songArtist: entry.songArtist || '',
         error: entry.error || '',
-        userAgent: (entry.userAgent || '').slice(0, 256),
+        userAgent: (entry.userAgent || '').slice(0, MAX_UA_LENGTH),
+        // 客户端类别（ai / monitor / hardware / script / crawler / browser）：
+        // 落库时算一次，后台与 /api/stats 就不必反复解析 UA
+        client: entry.client || classifyClient(entry.userAgent || ''),
         // 来源追踪：从哪个站点跳过来、访问的是哪个域名
-        referer: (entry.referer || '').slice(0, 512),
+        referer: (entry.referer || '').slice(0, MAX_REFERER_LENGTH),
         host: (entry.host || '').slice(0, 128),
         // 归属地：离线国家码先兜底；在线查询是异步的，返回后通过 applyGeo 回填
         country: cachedGeo?.countryCode || geoCountry(ip),
         geo: cachedGeo || null,
     }
     logs.push(log)
-    if (logs.length > MAX_LOGS * 1.5) {
-        logs = logs.slice(-MAX_LOGS)
-    }
+    logsBytes += logBytes(log)
+    trimLogs()
     bumpTotals(log)
     scheduleSave()
 
@@ -556,13 +591,19 @@ const getStats = ({ hours = 24 } = {}) => {
     const byServer = {}
     const byType = {}
     const byStatus = {}
+    const byClient = {}
 
     for (const l of recent) {
         const typeKey = normalizeType(l.type)
         byServer[l.server] = (byServer[l.server] || 0) + 1
         byType[typeKey] = (byType[typeKey] || 0) + 1
         byStatus[l.status] = (byStatus[l.status] || 0) + 1
+        // 老日志没有 client 字段：读的时候补算，避免历史数据全归到 unknown
+        const clientKey = l.client || classifyClient(l.userAgent || '')
+        byClient[clientKey] = (byClient[clientKey] || 0) + 1
     }
+
+    const aiCrawlerReq = byClient.ai || 0
 
     const uniqueIPs = new Set(recent.map(l => l.ip)).size
     const uniqueIPs24h = span === 24 ? uniqueIPs : new Set(last24hLogs.map(l => l.ip)).size
@@ -572,6 +613,9 @@ const getStats = ({ hours = 24 } = {}) => {
         total: totals.calls,
         // 当前保留的明细条数（受 MAX_LOGS 与清空影响）
         retained: logs.length,
+        // 明细缓冲的粗估占用与预算（超过预算会砍到 75%）
+        retainedBytes: logsBytes,
+        logBudgetBytes: MAX_LOG_BYTES,
         hours: span,
         rangeCount: recent.length,
         uniqueIPs,
@@ -581,6 +625,11 @@ const getStats = ({ hours = 24 } = {}) => {
         byServer,
         byType,
         byStatus,
+        // 客户端类别分布 + AI 索引器单独计数（线上 23% 的业务调用来自 Meta / Cloudflare AI Search）
+        byClient,
+        clientLabels: CLIENT_KIND_LABELS,
+        aiCrawler: aiCrawlerReq,
+        aiCrawlerShare: recent.length ? aiCrawlerReq / recent.length : 0,
         totals: {
             calls: totals.calls,
             success: totals.success,

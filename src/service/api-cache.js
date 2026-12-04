@@ -55,8 +55,16 @@ const fingerprint = (value) => {
     return h1.toString(36) + h2.toString(36)
 }
 
-const makeKey = ({ server, type, id, cookie, quality, overseas }) =>
-    [server, type, id, quality || 'standard', overseas ? 'ov' : 'dom', fingerprint(cookie)].join('|')
+/**
+ * 缓存键 = 平台 + 类型 + id + 音质 + 地区 + cookie 指纹（+ limit）。
+ *
+ * limit 只在「会影响上游请求」时才入键（目前只有 search）：
+ * 列表类的 limit 是返回时截断，缓存里存全量，同一份数据服务所有 limit。
+ */
+const makeKey = ({ server, type, id, cookie, quality, overseas, limit }) => {
+    const base = [server, type, id, quality || 'standard', overseas ? 'ov' : 'dom', fingerprint(cookie)].join('|')
+    return limit ? `${base}|l${limit}` : base
+}
 
 /** @type {Map<string, {value: any, expiresAt: number, bytes: number}>} */
 const store_ = new Map()

@@ -109,8 +109,12 @@ ${matrixTable({ columns, rows })}
   · url → 302 跳转到音频文件（可加 quality 选音质，见下文「3) 音频」）
   · pic → 302 跳转到封面图片
 - id 规则：type=search 时 id 是关键词（中文可以，长度 ≤256），
-  也接受 keyword= 作为别名（两者并存时 id 优先）；limit= 不支持，固定返回 30 条。
+  也接受 keyword= 作为别名（两者并存时 id 优先）。
   其他类型只允许字母、数字、下划线、逗号、连字符（长度 ≤256）。
+- limit 规则（2026-12 起支持）：search 可传 limit=1~50（默认 30，透传给上游）；
+  playlist / song / album / artist 可传 limit=1~200 截断列表（默认返回全量）；
+  url / pic / lrc 是单对象，传 limit 会被忽略并在响应头带 X-Limit-Ignored。
+  生效时响应头带 X-Limit-Applied，返回条数以它为准，不要假设等于你传的值。
   实测过的两条硬校验（提前在本地拦住，能省一次 400 往返）：
   · 关键词含 < > { } \\ 或控制字符 → 400 "id 参数包含非法字符"
   · 非 search 的 id 含空白字符（包括「逗号后加空格」）→ 400 "id 参数包含非法字符"

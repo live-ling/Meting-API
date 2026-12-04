@@ -32,7 +32,7 @@ const handle = async (type, id, cookie = '', options = {}) => {
             result = await get_artist_songs(id, cookie)
             break
         case 'search':
-            result = await get_search_songs(id, cookie)
+            result = await get_search_songs(id, cookie, options.limit)
             break
         default:
             return -1;

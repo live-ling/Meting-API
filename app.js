@@ -15,22 +15,13 @@ import { logger } from 'hono/logger'
 import { cors } from 'hono/cors'
 import config from './src/config.js'
 import { homePage } from './src/home-page.js'
+import { buildCorsOptions } from './src/middleware/cors.js'
 
 const app = new Hono()
 
-const allowedOrigins = (config.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)
-const corsOptions = {
-    // 浏览器跨域 fetch 时也能读到缓存与音质信息
-    exposeHeaders: ['X-Cache', 'X-Audio-Quality', 'X-Audio-Quality-Actual', 'X-Audio-Bitrate'],
-    ...(allowedOrigins.length > 0 ? {
-        origin: (origin) => {
-            // 不存在origin时，不设置CORS头，依赖浏览器同源策略
-            if (!origin) return null
-            return allowedOrigins.includes(origin) ? origin : null
-        }
-    } : {}),
-}
-app.use('*', cors(corsOptions))
+// 预检缓存 24h：不加 maxAge 时浏览器约每 5 秒重预检一次，
+// 日志里 1,166 次 OPTIONS（其中 584 次来自 Cloudflare AI Search）就是这么来的
+app.use('*', cors(buildCorsOptions(config.CORS_ORIGINS)))
 // 封禁检查必须排在 logger 之前：被封的请求直接返回 403，不再写访问日志（stdout / pm2 logs）。
 // 审计信息由 abuse-detector 自己节流写 abuse log，不受这里影响。
 app.use('*', abuseDetectorMiddleware)

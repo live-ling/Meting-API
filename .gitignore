@@ -13,3 +13,4 @@ data
 # 临时脚本与本地实验锁文件（项目使用 npm，package-lock.json 为准）
 /tmp-shot2.mjs
 /pnpm-lock.yaml
+/vitest-out.txt
