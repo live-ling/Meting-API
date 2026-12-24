@@ -8,6 +8,19 @@
 > 与 Bing 三个月数据（802 印象 / 94 点击 / 4 条 AI 引用查询）。
 > 分析见仓库外的 `reports/迭代路线-2026-12-04.md`、`reports/Bing与日志交叉验证-2026-12-04.md`。
 
+### 新增：API Token 调用免限流
+
+- 有效 API Token 以 `Authorization: Bearer <token>` 调用 `/api` 时，豁免 IP 频率限制、
+  `search` 日配额与 `type=url` 成功配额；`permissions` 为空的后台新建 Token 同样生效。
+  Token 权限仍只约束管理接口，不会因此获得额外管理权限。
+- 修复 `unknown` 来源请求的判断顺序：先识别白名单和有效凭据，再走本地部署的共享日配额，
+  内网/本地服务携带 Token 调用时也不会被共享 search 配额挡住。
+- 免限流调用不再消耗 `type=url` 成功配额（不再写入该 IP 的配额计数）；匿名调用、
+  无效或已删除 Token 的行为保持不变。
+- 同步更新后台 Token 说明、首页调用约束、`/llms.txt` 与 README。
+- 新增 `test/api-token-rate-limit.test.js`（7 条）：频率、search 日配额、url 成功配额、
+  unknown 来源、无效/已删除 Token、查询参数不生效及管理权限边界。全套 **22 个文件 / 206 条**通过。
+
 ### 新增：`/llms.txt`（给 AI 的机器可读契约）
 
 - 运行时生成，不手写：入口地址、server × type 矩阵、音质档位、示例、调用约束全部来自

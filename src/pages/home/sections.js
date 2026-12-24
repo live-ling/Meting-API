@@ -321,6 +321,8 @@ export function contractSection() {
                         <li>被限流时返回 429（带 <code>Retry-After</code>）：全局 60 次/分钟；
                             <code>type=url</code> 另有成功配额——每 60 秒最多 20 首<b>不同</b>歌曲可解析出直链，
                             同一首重复播放不占额度，正常听歌永远碰不到线。</li>
+                        <li>在管理后台创建的 API Token 通过 <code>Authorization: Bearer &lt;token&gt;</code> 调用时，
+                            可豁免频率限制、search 日配额与 type=url 成功配额；匿名调用仍按上述规则计数。</li>
                         <li>参数不对、没有可用地址、服务出错：分别返回 400 / 403 / 500 的 JSON。</li>
                         <li>字段值有时是字符串、有时是数组，拿到什么处理什么，别写死。</li>
                     </ol>

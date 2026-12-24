@@ -62,7 +62,8 @@ export const adminMiddleware = async (c, next) => {
 }
 
 // 供滥用检测等前置中间件判断请求是否携带有效凭据
-// 会话 token：任意有效登录用户即可；API token：仅 admin/* 权限可豁免
+// 会话 token：任意有效登录用户即可；API Token：任意有效 Token 即可。
+// Token 的 permissions 只约束管理接口，不应影响调用公开 /api 时的免限流资格。
 export const isValidAuth = (c) => {
     const username = c.req.header('X-Auth-Username')
     const token = c.req.header('X-Auth-Token')
@@ -71,7 +72,7 @@ export const isValidAuth = (c) => {
     const authHeader = c.req.header('Authorization')
     if (authHeader && authHeader.startsWith('Bearer ')) {
         const result = store.validateApiToken(authHeader.substring(7))
-        if (result.valid && hasPermission(result.tokenData, 'admin')) return true
+        if (result.valid) return true
     }
     return false
 }

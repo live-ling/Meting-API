@@ -586,6 +586,15 @@ export const abuseDetectorMiddleware = async (c, next) => {
      */
     if (!ip || ip === 'unknown') {
         c.set('clientIP', 'unknown')
+        // 无公网来源的本地部署也要先识别白名单与有效凭据，
+        // 否则带有 API Token 的 search 调用仍会消耗/撞上全局共享日配额。
+        if (isWhitelisted(path, 'unknown', config)) {
+            return await next()
+        }
+        if (isValidAuth(c)) {
+            c.set('rateLimitExempt', true)
+            return await next()
+        }
         const isApiPath = path === '/api' || path.startsWith('/api/')
         if (isApiPath && !isAdminPath(path) &&
             new URL(c.req.url).searchParams.get('type') === 'search') {
@@ -620,9 +629,15 @@ export const abuseDetectorMiddleware = async (c, next) => {
         return c.text('Forbidden', 403)
     }
 
-    // 白名单路径/IP 与携带有效凭据的请求（管理后台会话等）完全跳过频控与封禁
-    if (isWhitelisted(path, ip, config) || isValidAuth(c)) {
+    // 白名单路径/IP 与携带有效凭据的请求（管理后台会话、API Token 等）完全跳过频控与封禁
+    if (isWhitelisted(path, ip, config)) {
         c.set('clientIP', ip)
+        return await next()
+    }
+    if (isValidAuth(c)) {
+        c.set('clientIP', ip)
+        // 供 /api 的成功配额计数判断：免限流调用不应消耗该 IP 的配额
+        c.set('rateLimitExempt', true)
         return await next()
     }
 

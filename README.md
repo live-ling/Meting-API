@@ -12,6 +12,7 @@
 - Webhook 通知：兼容 Gotify、企业微信、钉钉、飞书等
 - 2FA 双因素认证：TOTP 实现，兼容 Google Authenticator
 - 用户与权限管理：多用户、角色区分、登录失败锁定
+- API Token 免限流：有效 Token 以 `Authorization: Bearer` 调用 `/api` 时豁免频率限制与配额
 - 管理后台：功能完备的单页应用，响应式设计
 - 多运行时部署：Node.js / Docker / Vercel / Cloudflare Workers
 - Docker 多架构镜像：支持 amd64/arm64，自动 CI/CD 发布
@@ -192,6 +193,20 @@ GET /api?server=tencent&type=lrc&id=004Yi5BD3ksoAN
 ```
 
 > `/api/`（带尾斜杠）与 `/api` 等价；`/demo` 会 301 跳转到 `/test`。
+
+### API Token 免限流调用
+
+在管理后台「API Token」中创建 Token 后，将它放入 `Authorization: Bearer <token>` 请求头即可调用 `/api`：
+
+```bash
+curl -H "Authorization: Bearer mapi_xxx" \
+  "https://your-domain/api?server=netease&type=song&id=473403185"
+```
+
+- 只要 Token 有效（存在且未删除），即使 `permissions` 为空，也豁免 IP 频率限制、`search` 日配额和 `type=url` 成功配额。
+- 免限流调用不会消耗 IP 的 `type=url` 成功配额；匿名调用以及伪造、已删除 Token 的调用仍按原规则计数和限流。
+- Token 的权限只约束管理接口，免限流不会额外授予管理权限；管理接口的认证方式不变。
+- Token 属于凭据：只应放在服务端或本地脚本中，不要嵌入公开网页、提交到代码库或通过 URL 查询参数传递。
 
 ### 音质参数（`type=url`）
 
@@ -401,8 +416,8 @@ GET /api?server=tencent&type=lrc&id=004Yi5BD3ksoAN
 | 动态路径修改 | 管理员可在后台设置页面修改路径，重启生效 |
 | 2FA 双因素认证 | TOTP 实现，兼容 Google Authenticator / Authy |
 | 非 root 运行 | Docker 容器以 `meting` 用户运行 |
-| 滥用防护 | 窗口限流 + 可疑参数 + 路径枚举 + 自动封禁（后台路径与已登录会话豁免） |
-| search 日配额 | 默认单 IP 每日 300 次，超出返回 429 并给出 `Retry-After`（堵慢速刷接口） |
+| 滥用防护 | 窗口限流 + 可疑参数 + 路径枚举 + 自动封禁（后台路径、已登录会话与有效 API Token 豁免） |
+| search 日配额 | 默认单 IP 每日 300 次，超出返回 429 并给出 `Retry-After`（堵慢速刷接口；有效 API Token 豁免） |
 | 抓取型 UA 拦截 | 默认拦 `YisouSpider` 访问 `/api`（返回 403），页面与后台不受影响 |
 | 缓存降载 | 见上文「接口缓存」，减少上游调用与风控概率 |
 
@@ -615,6 +630,7 @@ node ./node_modules/vitest/vitest.mjs run test/admin-auth.test.js
 | 测试文件 | 覆盖内容 |
 |----------|----------|
 | `test/admin-auth.test.js` | 登录/锁定/令牌校验/权限/登出，以及「滥用检测不得拦掉登录」 |
+| `test/api-token-rate-limit.test.js` | API Token 免限流的频率/配额豁免、不占用额度与权限边界 |
 | `test/api-contract.test.js` | 尾斜杠、robots/sitemap、参数校验、缓存模块 |
 | `test/legacy-providers.test.js` | 酷狗/百度/酷我的字段映射与注册表状态（不联网） |
 | `test/abuse-rules.test.js` | search 日配额、抓取型 UA 拦截的生效与豁免 |

@@ -270,9 +270,11 @@ export default async (ctx) => {
             // url 成功配额计数：只有真正解析出直链（302）才消耗配额。
             // 键 = ip + server + id，同一首歌重复播放/重试不重复扣；
             // 预检在 abuse-detector 中间件，超限时那里直接 429，请求到不了这里。
-            try {
-                recordUrlSuccess(ip, server, id, getEffectiveAbuseConfig())
-            } catch { /* 配额失败不影响正常响应 */ }
+            if (!ctx.get('rateLimitExempt')) {
+                try {
+                    recordUrlSuccess(ip, server, id, getEffectiveAbuseConfig())
+                } catch { /* 配额失败不影响正常响应 */ }
+            }
             return ctx.redirect(url)
         }
 

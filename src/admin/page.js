@@ -2682,7 +2682,7 @@ const getAdminHtml = (options = {}) => {
                             <h4>${icon('key')} API Token 管理</h4>
                             <button class="btn btn-primary" onclick="showTokenModal()">创建 Token</button>
                         </div>
-                        <p style="color:var(--text-secondary);font-size:13px;margin-bottom:16px;">API Token 用于程序化访问管理接口，使用 <code>Authorization: Bearer &lt;token&gt;</code> 请求头认证。</p>
+                        <p style="color:var(--text-secondary);font-size:13px;margin-bottom:16px;">API Token 可用于程序化访问，使用 <code>Authorization: Bearer &lt;token&gt;</code> 请求头认证。有效 Token 调用公开 <code>/api</code> 时免限流（豁免频率限制、search 日配额与 type=url 成功配额）；管理接口仍按 Token 权限校验。</p>
                         <div class="table-responsive">
                             <table class="table">
                                 <thead>
@@ -3322,6 +3322,7 @@ const getAdminHtml = (options = {}) => {
                     <div class="form-group">
                         <label>Token 名称</label>
                         <input type="text" id="tokenName" required placeholder="例如: 自动化脚本">
+                        <small>创建后可通过 <code>Authorization: Bearer</code> 请求头用于管理接口与免限流调用 <code>/api</code>，请妥善保管。</small>
                     </div>
                 </form>
             </div>
